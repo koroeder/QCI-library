@@ -911,7 +911,7 @@ MODULE ADDINGATOM
       END SUBROUTINE PLACE_LINEAR_ATOM
 
       !> Place new atom based on internal coordinate system linear interpolation
-      SUBROUTINE PLACE_INTERNALS(NEWATOM,NLOCAL,CONIDXLIST)
+      SUBROUTINE PLACE_INTERNALS(NEWATOM,NLOCAL,CONIDXLIST, LONGDIH)
          USE QCIFILEHANDLER, ONLY: FILE_OPEN
          USE HELPER_FNCTS, ONLY: DOTP, EUC_NORM, NORM_VEC, DIHEDRAL, ANGLE, DISTANCE_SIMPLE, CROSS_PROD
          USE QCIKEYS, ONLY: NATOMS, NIMAGES
@@ -920,18 +920,24 @@ MODULE ADDINGATOM
          INTEGER, INTENT(IN) :: NEWATOM
          INTEGER, INTENT(IN) :: NLOCAL
          INTEGER, INTENT(IN) :: CONIDXLIST(4)
-         
+         LOGICAL, INTENT(IN), OPTIONAL :: LONGDIH
+
+         REAL(KIND=REAL64), PARAMETER :: TWOPI = 6.283185307179586476925D0
+
          REAL(KIND=REAL64) :: D1, D2, ANG1, ANG2, DIH1, DIH2
          REAL(KIND=REAL64) :: COORDS(12)
          REAL(KIND=REAL64) :: ALPHA
          REAL(KIND=REAL64) :: DNEW, ANGNEW, DIHNEW, DDIH
          REAL(KIND=REAL64) :: C(3), V1(3), V2(3), V3(3), POS(3), U(3), N(3)
          REAL(KIND=REAL64) :: SINTH, COSTH, SINPHI, COSPHI
-
          REAL(KIND=REAL64) :: BC(3), BA(3), A(3), B(3), NORM
 
          INTEGER :: IDX1, IDX2, IDX3, IMAGEOFFSET
          INTEGER :: J1, I
+         LOGICAL :: USELONG
+
+         USELONG = .FALSE.
+         IF (PRESENT(LONGDIH)) USELONG = LONGDIH
 
          !!DEBUG - check the order of things for the initial and the final calculation - are we applying things to the correct atoms?
          IDX1 = CONIDXLIST(1); IDX2 = CONIDXLIST(2); IDX3 = CONIDXLIST(3)
@@ -959,15 +965,19 @@ MODULE ADDINGATOM
          CALL DISTANCE_SIMPLE(COORDS(7:9), COORDS(10:12), D2)
          ANG2 = ANGLE(COORDS(4:12))
          DIH2 = DIHEDRAL(COORDS)
+         !calculate shortest arch 
          DDIH = ATAN2(SIN(DIH2-DIH1), COS(DIH2-DIH1)) 
+         
+         !if we go long way, swap to long arc 
+         IF (USELONG) DDIH = DDIH - SIGN(TWOPI, DDIH)
+
          ! iterate over all images and place the new atom
          DO J1=2,NIMAGES+1
             IMAGEOFFSET = (J1-1)*3*NATOMS
             ! get linear interpolation in internal coordinates
             ALPHA = 1.0D0*(J1-1)/(NIMAGES+1)
             DNEW = (1.0D0-ALPHA)*D1 + ALPHA*D2
-            ANGNEW = (1.0D0-ALPHA)*ANG1 + ALPHA*ANG2
-            !DIHNEW = (1.0D0-ALPHA)*DIH1 + ALPHA*DIH2       
+            ANGNEW = (1.0D0-ALPHA)*ANG1 + ALPHA*ANG2   
             DIHNEW = DIH1 + ALPHA*DDIH          
                
             !!translate back into Cartesians
@@ -993,9 +1003,6 @@ MODULE ADDINGATOM
             COSPHI = COS(DIHNEW)
             SINPHI = SIN(DIHNEW)
 
-            !DO I=1,3
-            !   POS(I) = C(I) + DNEW*(-V1(I)*COSTH + V2(I)*SINTH*COSPHI + V3(I)*SINTH*SINPHI)
-            !END DO
             DO I=1,3
                POS(I) = C(I) + DNEW*(-V1(I)*COSTH + SINTH*(COSPHI*U(I) + SINPHI*N(I)))
             END DO
