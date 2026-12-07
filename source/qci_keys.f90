@@ -54,7 +54,7 @@ MODULE QCIKEYS
    !> use minimisations directly after adding atoms
    LOGICAL :: OPTIMISEAFTERADDITION = .FALSE.
    INTEGER :: NMINAFTERADD = 5
-
+   REAL(KIND=REAL64) :: MINADDETOL = 1.0D-3    !< stop post-add minimisation once |dE| drops below this
    !---------------------Penalty functions keys ----------------------!
 
    LOGICAL :: CHECKCONINT = .FALSE. !<which congrad should be used? TRUE=CONGRAD2, FALSE=CONGRAD1

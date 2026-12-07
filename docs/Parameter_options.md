@@ -73,9 +73,14 @@
   * `QCIDOBACKALL` - Add the whole backbone at once 
   * `QCIADDACID`- When residue is started it has to be added entirely. Default for Amber, not compatible with `QCIDOBACK`
 * `MINIMISEAFTERADD <int>` 
-  * Minimise for N steps after adding next atom. Significantly improves convergence, but slows down interpolation 
+  * Minimise for up to N steps after adding next atom. Significantly improves convergence, but slows down interpolation 
+  * Minimisation is skipped if adding the atom changed the total energy by less than `MINADDETOL`, and stops early once a step changes the total energy by less than `MINADDETOL`
   * Units: None  
   * Example: `MINIMISEAFTERADD 10` 
+* `MINADDETOL <double>` 
+  * Total-energy change threshold for the minimisation after adding an atom (see `MINIMISEAFTERADD`). Default `1.0D-3`
+  * Units: Energy  
+  * Example: `MINADDETOL 1.0D-4` 
 * `DISTCUTADDATOM <double>`
   * Distance cutoff for creating local axis system 
   * Units: Angstrom
@@ -239,6 +244,7 @@
   * Example: `MAXIMAGESEPARATION 1.0`
 * `MINIMAGESEPARATION <double>`
   * Min image separation that triggers image removal  
+  * Must be less than half of `MAXIMAGESEPARATION`, otherwise a newly added image could be removed again straight away (QCI stops with an error)
   * Units: Angstrom / N_atoms  
   * Example: `MINIMAGESEPARATION 0.0`
 

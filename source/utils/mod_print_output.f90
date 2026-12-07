@@ -142,7 +142,7 @@ MODULE OUT_PRINT
         WRITE(IU,FMT_BOOL) 'QCIDOBACKALL', QCIDOBACKALL
         WRITE(IU,FMT_BOOL) 'OPTIMISEAFTERADDITION', OPTIMISEAFTERADDITION
         WRITE(IU,FMT_INT)  'NMINAFTERADD', NMINAFTERADD
-        
+        WRITE(IU,FMT_REAL) 'MINADDETOL', MINADDETOL
         
         !============================================================================
         ! Backbone settings

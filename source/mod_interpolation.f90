@@ -14,7 +14,7 @@ MODULE QCIINTERPOLATION
                             DUMPQCIXYZFRQS, DUMPQCIXYZ, QCIADJUSTKFRQ, QCIADJUSTKT, QCIAVDEV, &
                             QCIKINTMIN, QCIKINTMAX, QCIADJUSTKFRAC, QCIADJUSTKTOL, QCIIMAGECHECK, &
                             QCIPERMCHECKINT, QCIPERMT, QCIRMSTOL, QCIRESET, QCIRESETINT1, &
-                            NMINAFTERADD, OPTIMISEAFTERADDITION, DETECTBBCROSSING, CHECKCROSSFREQ, &
+                            NMINAFTERADD, OPTIMISEAFTERADDITION, MINADDETOL, DETECTBBCROSSING, CHECKCROSSFREQ, &
                             CALC_BOND_E, CALC_ANGLE_E
          USE MOD_FREEZE, ONLY: ADD_CONSTR_AND_REP_NBEST
          USE CONSTR_E_GRAD, ONLY: CONGRAD, CONVERGECONTEST, CONVERGEREPTEST, &
@@ -65,8 +65,12 @@ MODULE QCIINTERPOLATION
          !DEGBUG
          INTEGER :: UNITCONSTR
          LOGICAL :: PERMCHANGED, BANDCHANGED, CHIRALITYCHANGED
+         LOGICAL :: IMAGESCHANGED, EFUNCCHANGED !< EFUNCCHANGED: band/energy function changed, refresh before stepping
+         INTEGER :: NIMAGEPASS, MAXIMAGEPASSES !< image add/remove passes and their safety cap
+         REAL(KIND = REAL64) :: ESTEPSTART, DELTAE !< post-add minimisation (MINADDETOL)
          
          ETOTAL = 0.0D0
+         EFUNCCHANGED = .FALSE.
          !initiate variables for the interpolation, including image density set nimage
          CALL ALLOC_INTERPOLATION_VARS()
          CALL ALLOC_STEPTAKING()
@@ -194,10 +198,12 @@ MODULE QCIINTERPOLATION
                   CONCUTABSINC=.TRUE.
                   NCONCUTABSINC=NITERDONE
                   NLASTGOODE=NITERDONE
+                  EFUNCCHANGED = .TRUE.
                ELSEIF (CONCUTABSINC) THEN
                   IF (NITERDONE-NCONCUTABSINC.GT.QCIRESETINT1) THEN ! reset CONCUTABS
                      CONCUTABS=CONCUTABSSAVE
                      CONCUTABSINC=.FALSE.
+                     EFUNCCHANGED = .TRUE.
                      
                      WRITE(*,*) " QCIinterp> Interpolation is NOT stuck. Resetting concutabs"
                      WRITE(*,*) "            MAXECON = ",MAXCONE, ", QCIRMSTOL = ", QCIRMSTOL, ", CONCUTABS = ", CONCUTABS
@@ -237,6 +243,7 @@ MODULE QCIINTERPOLATION
                END DO
                !we check repulsions before we continue
                CALL CHECKREP(XYZ,0,1)
+               EFUNCCHANGED = .TRUE.
 
                ! band was relabelled: refresh E/gradient and the saved state, restart L-BFGS
                IF (BANDCHANGED.OR.CHIRALITYCHANGED) THEN
@@ -265,8 +272,24 @@ MODULE QCIINTERPOLATION
                   KINT=MIN(KINT*QCIADJUSTKFRAC,QCIKINTMAX)
                   WRITE(*,*) " QCIinterp> Increasing spring constant from ", KINT, " to ", MIN(KINT*QCIADJUSTKFRAC,QCIKINTMAX)
                END IF
+               EFUNCCHANGED = .TRUE.
             END IF
            
+            !at some intervals check repulsion neighbour list
+            IF (MOD(NITERDONE,CHECKREPINTERVAL).EQ.0) THEN
+               CALL CHECKREP(XYZ,0,1)
+               EFUNCCHANGED = .TRUE.
+            END IF
+            !band or energy function changed above: refresh E/gradient and the saved state
+            IF (EFUNCCHANGED) THEN
+               CALL CONGRAD(ETOTAL, XYZ, GGG, EEE, RMS)
+               IF (MAXGRADCOMP.GT.0.0D0) CALL SCALEGRAD(DIMS,G,RMS,MAXGRADCOMP)
+               GPREV(:) = GGG(:)
+               XPREV(:) = XYZ(:)
+               EPREV = ETOTAL
+               EFUNCCHANGED = .FALSE.
+            END IF
+
             !if not all atoms are active, we add an atom now to the active set and hence the images
             IF (ADDATOMT.AND.(NACTIVE.LT.NATOMS)) THEN
                WRITE(*,*) " QCIinterp> Adding the next atom to active set" 
@@ -278,11 +301,18 @@ MODULE QCIINTERPOLATION
                CALL CONGRAD(ETOTAL, XYZ, GGG, EEE, RMS)
                !scale gradient if necessary
                IF (MAXGRADCOMP.GT.0.0D0) CALL SCALEGRAD(DIMS,G,RMS,MAXGRADCOMP)
+               DELTAE = ABS(ETOTAL - EPREV)
+               GPREV(:) = GGG(:)
+               XPREV(:) = XYZ(:)
+               EPREV = ETOTAL
                NLASTGOODE=NITERDONE
 
                ! Optional energy minimisation after we added an atom
                IF (OPTIMISEAFTERADDITION) THEN
-                  DO I2=1,NMINAFTERADD
+                  I2 = 0
+                  DO WHILE ((DELTAE.GT.MINADDETOL).AND.(I2.LT.NMINAFTERADD))
+                     I2 = I2 + 1
+                     ESTEPSTART = EPREV
                      GTMP(1:DIMS)=0.0D0
                      ! the variables needed for step taking are either module variables in this module or saved in mod_intcoords
                      
@@ -334,7 +364,10 @@ MODULE QCIINTERPOLATION
                            IF (NDECREASE.GT.5) THEN
                               NFAIL = NFAIL + 1
                               XYZ(:) = XPREV(:)
-                              GGG(:) = GPREV(:)
+                              CALL CONGRAD(ETOTAL, XYZ, GGG, EEE, RMS)
+                              GPREV(:) = GGG(:)
+                              EPREV = ETOTAL
+                              NITERUSE = 0 !restart L-BFGS (the pair store below makes it 1)
                               WRITE(*,*) " QCIinterp> WARNING - LBFGS cannot find a lower energy, NFAIL=",NFAIL
                               ACCEPTEDSTEP = .TRUE. !we failed to many times, so for now we accept failure and leave the loop
                            ELSE
@@ -360,6 +393,7 @@ MODULE QCIINTERPOLATION
                      POINT=POINT+1
                      IF (POINT.EQ.MUPDATE) POINT=0
                      NITERUSE=NITERUSE+1
+                     DELTAE = ABS(EPREV - ESTEPSTART)
                   END DO
                END IF
                !end of optional minimisation after atom addition
@@ -420,46 +454,8 @@ MODULE QCIINTERPOLATION
                !apply our step to our coordinates
                X(1:DIMS) = X(1:DIMS) + STP(1:DIMS)*SEARCHSTEP(POINT,1:DIMS)
 
-               !adding or removing images if required
-               IF (MOD(NITERDONE,QCIIMAGECHECK).EQ.0) THEN
-                  MOREIMAGES=.TRUE.
-                  DO WHILE(MOREIMAGES)
-                     MOREIMAGES = .FALSE.
-                     CALL GET_IMAGE_SEPARATION(CURRMINSEP,CURRMAXSEP,IDXMIN,IDXMAX)
-                  
-                     IF ((CURRMAXSEP.GT.IMSEPMAX).AND.(NIMAGES.LT.MAXINTIMAGE)) THEN
-                        WRITE(*,*) " QCIinterp> Adding image between images ", IDXMAX, " and ", IDXMAX+1
-                        CALL ADD_IMAGE(IDXMAX,ETOTAL,RMS)
-                        EPREV = ETOTAL
-                        NITERUSE = 0
-                        !scale gradient if necessary
-                        IF (MAXGRADCOMP.GT.0.0D0) CALL SCALEGRAD(DIMS,G,RMS,MAXGRADCOMP)
-                        NLASTGOODE=NITERDONE
-                        MOREIMAGES = .TRUE. !if we add an atom we will stay in the loop and check whether we should add more images
-                     END IF
-                     IF (((CURRMINSEP.LT.IMSEPMIN).AND.(NIMAGES.GT.1)).OR.(NIMAGES.GT.MAXINTIMAGE)) THEN
-                        IF (IDXMIN.EQ.1) IDXMIN = 2
-                        WRITE(*,*) " QCIinterp> Removing image ", IDXMIN
-                        CALL REMOVE_IMAGE(IDXMIN,ETOTAL,RMS)
-                        EPREV = ETOTAL
-                        NITERUSE = 0
-                        !scale gradient if necessary
-                        IF (MAXGRADCOMP.GT.0.0D0) CALL SCALEGRAD(DIMS,G,RMS,MAXGRADCOMP)
-                        NLASTGOODE=NITERDONE
-                        MOREIMAGES = .TRUE. !if we add an atom we will stay in the loop and check whether we should add more images
-                     END IF
-                     !line 1798 gets us to here
-                     IF (.NOT.MOREIMAGES) WRITE(*,*) " QCIinterp> Not adding or removing further images"
-                  END DO
-               ELSE
-                  CALL GET_IMAGE_SEPARATION(CURRMINSEP,CURRMAXSEP,IDXMIN,IDXMAX)
-               END IF
-
                !get energies and gradient and check whether we are making progress
                
-               !at some intervals check repulsion neighbour list
-               IF (MOD(NITERDONE,CHECKREPINTERVAL).EQ.0) CALL CHECKREP(XYZ,0,1)
-
                ! call congrad routine
                CALL CONGRAD(ETOTAL, XYZ, GGG, EEE, RMS)
                
@@ -481,7 +477,10 @@ MODULE QCIINTERPOLATION
                   IF (NDECREASE.GT.5) THEN
                      NFAIL = NFAIL + 1
                      XYZ(:) = XPREV(:)
-                     GGG(:) = GPREV(:)
+                     CALL CONGRAD(ETOTAL, XYZ, GGG, EEE, RMS)
+                     GPREV(:) = GGG(:)
+                     EPREV = ETOTAL
+                     NITERUSE = 0 !restart L-BFGS (the pair store below makes it 1)
                      WRITE(*,*) " QCIinterp> WARNING - LBFGS cannot find a lower energy, NFAIL=",NFAIL
                      ACCEPTEDSTEP = .TRUE. !we failed to many times, so for now we accept failure and leave the loop
                      
@@ -496,6 +495,50 @@ MODULE QCIINTERPOLATION
                END IF
             END DO ! end of loop for accepting the step size
             
+            !adding or removing images if required (on the accepted band); one add or remove per pass so that
+            !IDXMIN/IDXMAX always refer to the current band. IMSEPMIN < IMSEPMAX/2 is checked in QCI_INIT.
+            IF (MOD(NITERDONE,QCIIMAGECHECK).EQ.0) THEN
+               IMAGESCHANGED = .FALSE.
+               MAXIMAGEPASSES = 4*MAX(MAXINTIMAGE,NIMAGES)
+               NIMAGEPASS = 0
+               MOREIMAGES=.TRUE.
+               DO WHILE(MOREIMAGES)
+                  MOREIMAGES = .FALSE.
+                  NIMAGEPASS = NIMAGEPASS + 1
+                  CALL GET_IMAGE_SEPARATION(CURRMINSEP,CURRMAXSEP,IDXMIN,IDXMAX)
+                  IF ((CURRMAXSEP.GT.IMSEPMAX).AND.(NIMAGES.LT.MAXINTIMAGE)) THEN
+                     WRITE(*,*) " QCIinterp> Adding image between images ", IDXMAX, " and ", IDXMAX+1
+                     CALL ADD_IMAGE(IDXMAX,ETOTAL,RMS)
+                     IMAGESCHANGED = .TRUE.
+                     NLASTGOODE=NITERDONE
+                     MOREIMAGES = .TRUE. !if we add an image we will stay in the loop and check whether we should add more images
+                  ELSE IF (((CURRMINSEP.LT.IMSEPMIN).AND.(NIMAGES.GT.1)).OR.(NIMAGES.GT.MAXINTIMAGE)) THEN
+                     IF (IDXMIN.EQ.1) IDXMIN = 2
+                     WRITE(*,*) " QCIinterp> Removing image ", IDXMIN
+                     CALL REMOVE_IMAGE(IDXMIN,ETOTAL,RMS)
+                     IMAGESCHANGED = .TRUE.
+                     NLASTGOODE=NITERDONE
+                     MOREIMAGES = .TRUE. !if we remove an image we will stay in the loop and check whether we should add more images
+                  END IF
+                  IF (MOREIMAGES.AND.(NIMAGEPASS.GE.MAXIMAGEPASSES)) THEN
+                     WRITE(*,*) " QCIinterp> WARNING - image add/remove did not settle after ", NIMAGEPASS, &
+                                " passes; continuing with ", NIMAGES, " images"
+                     MOREIMAGES = .FALSE.
+                  END IF
+                  IF (.NOT.MOREIMAGES) WRITE(*,*) " QCIinterp> Not adding or removing further images"
+               END DO
+               !ADD_IMAGE/REMOVE_IMAGE recomputed E/gradient but zeroed XPREV/GPREV: save the state, restart L-BFGS
+               IF (IMAGESCHANGED) THEN
+                  IF (MAXGRADCOMP.GT.0.0D0) CALL SCALEGRAD(DIMS,G,RMS,MAXGRADCOMP)
+                  GPREV(:) = GGG(:)
+                  XPREV(:) = XYZ(:)
+                  EPREV = ETOTAL
+                  NITERUSE = 0
+               END IF
+            ELSE
+               CALL GET_IMAGE_SEPARATION(CURRMINSEP,CURRMAXSEP,IDXMIN,IDXMAX)
+            END IF
+
             CALL WRITE_CONGRADOUT()
             
             !scale gradient if necessary
@@ -523,13 +566,6 @@ MODULE QCIINTERPOLATION
             IF ((.NOT.(ADDATOMT)).AND.(EXITSTATUS.EQ.1)) THEN
                !we have converged and there is no more atom to add - we can leave the main loop
                EXIT
-            ELSE IF ((.NOT.(ADDATOMT)).AND.(EXITSTATUS.EQ.2)) THEN
-               !We have converged with higher E max and F max tolerance. Lower the tolerance and try for better conv.
-               QCIRMSTOL = QCIRMSTOL_SAVE
-               MAXCONE = MAXCONE_SAVE
-               WRITE(*,*) "QCIInterp> We converged with higher convergence criteria. "
-               WRITE(*,*) "QCIInterp> Resetting convergence crteria and concutabs." 
-               WRITE(*,*) "QCIRMSTOL ", QCIRMSTOL, " MAXCONE ", MAXCONE, " CONCUTABS ", CONCUTABS  
             END IF
 
             ! Compute the new step and gradient change
@@ -786,7 +822,7 @@ MODULE QCIINTERPOLATION
          IMPLICIT NONE         
          INTEGER, INTENT(IN) :: NITERDONE
          INTEGER, INTENT(IN) :: NPT
-         INTEGER, INTENT(OUT) :: POINT
+         INTEGER, INTENT(INOUT) :: POINT
          REAL(KIND = REAL64), INTENT(INOUT) :: RHO1(MUPDATE), ALPHA(MUPDATE)
          REAL(KIND = REAL64) :: GNORM
          REAL(KIND = REAL64) :: YS, YY, YR, SQ, BETA
