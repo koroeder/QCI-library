@@ -1,5 +1,17 @@
 # Standalone Quasi-Continious Interpolation (QCI) code
 
+
+### 07.12.2026
+- Fix endless image add/remove loop
+    - At most one image is added or removed per pass, so removal never uses an index shifted by an addition
+    - `MINIMAGESEPARATION` must be less than half of `MAXIMAGESEPARATION` (checked at setup)
+    - Safety cap on the number of add/remove passes per check
+    - Images are added/removed on the accepted band, after the step
+- Refresh energy and saved state (XPREV/GPREV/EPREV) whenever the band or the energy function changes
+  (atom addition, image add/remove, failed steps, CHECKREP, spring constant / CONCUTABS changes);
+  restart L-BFGS after image add/remove and failed steps (NDECREASE limit)
+- Post-add minimisation stops early once the energy change drops below the new `MINADDETOL` (default 1.0D-3)
+
 ### 24.11.2026
 - Various bug fixes
 - Add angle potential (use: `K_BOND` <double>)

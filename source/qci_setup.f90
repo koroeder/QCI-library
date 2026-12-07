@@ -2,7 +2,8 @@ MODULE QCISETUP
    USE QCIPREC
    CONTAINS
       SUBROUTINE QCI_INIT(PARAMETERFILE, ALIGNT)
-         USE QCIKEYS, ONLY: NATOMS, QCIAMBERT, QCIFREEZET, USEIMAGEDENSITY, QCIPERMT, USEDIHEDRALCONST, QCILINEART, USELINGROUPS, QCIUSEGROUPS
+         USE QCIKEYS, ONLY: NATOMS, QCIAMBERT, QCIFREEZET, USEIMAGEDENSITY, QCIPERMT, USEDIHEDRALCONST, &
+                            QCILINEART, USELINGROUPS, QCIUSEGROUPS, IMSEPMIN, IMSEPMAX
          USE QCICONSTRAINTS, ONLY: CREATE_CONSTRAINTS
          USE MOD_FREEZE, ONLY: GET_FROZEN_ATOMS
          USE CHIRALITY, ONLY: FIND_CHIRAL_CENTRES
@@ -21,6 +22,13 @@ MODULE QCISETUP
          WRITE(*,*) "qci_init> Reading parameter file ..."
          CALL PARSE_SETTINGS(PARAMETERFILE)
          
+         ! a new image splits a gap into halves > IMSEPMAX/2, which must not be removed again (add/remove ping-pong)
+         IF (IMSEPMIN.GE.0.5D0*IMSEPMAX) THEN
+            WRITE(*,*) "qci_init> ERROR: MINIMAGESEPARATION (", IMSEPMIN, ") must be less than half of ", &
+                       "MAXIMAGESEPARATION (", IMSEPMAX, "), otherwise images are added and removed endlessly."
+            WRITE(*,*) "Terminating ... "
+            CALL INT_ERR_TERMINATE()
+         END IF
 
          ! starting permutational setup perm.allow
          IF (QCIPERMT) THEN 
