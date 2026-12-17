@@ -5,9 +5,15 @@
 * `COMMENT` 
   * Make a comment
   * Example: `COMMENT this is a comment`
+
+## Output settings
 * `DEBUG`
-  * Get extended output 
+  * Get extended output. Warning: Creates a very large output. Do not use for a regular run. 
   * Example: `DEBUG`
+* `DUMPXYZ <int> `
+  * Output  frequency  
+  * Units: None  
+  * Example: `DUMPXYZ 500` 
 
 ## General Interpolation settings 
 
@@ -17,7 +23,7 @@
   * Example: `MAXITERATIONS 100`
 
 * `QCIREADGUESS <filename>`
-  * Start from restart/guess 
+  * Start from guess interpolation.  
   * Example: `QCIREADGUESS guess.xyz` 
 
 ## Topology options 
@@ -161,14 +167,12 @@
     * Example: `K_ANGLE 0.2`
 
 
-#### **Congeom ONLY settings** 
+### **Congeom ONLY settings** 
 
 * `QCICONSTRAINTTOL <double>` 
   * Constraints tolerance used only for creation of geometric constraints 
   * Units: Angstrom? 
   * Example: `QCICONSTRAINTTOL 1.0D-3`
-
-
 * `QCICONSEP <int>`
   * Max separation in sequence to have geometric constraints 
   * Units: None  
@@ -265,8 +269,6 @@
   * Maximum gradient component. Triggers gradient capping. Off by default.
   * Units:  Energy / Angstrom 
   * Example: `MAXGRADCOMP 2.5`
-
-
 * `DIAGGUESS <double>`
   * Initial guess for diagonal inverse Hessian elements. 
   * Units: None  
@@ -274,7 +276,7 @@
 * `UPDATES <int>`
   * Number of stored information about the previous step  
   * Units: None
-  * Example: `DIAGGUESS 0.1`
+  * Example: `UPDATES 4`
 * `MAXQCIBFGS <double>`
   * Used to take the minimum scale factor for all images for LBFGS step to avoid discontinuities
   * Units: 
@@ -307,36 +309,5 @@
   * Units: None  
   * Example:  `QCIRESET 500  `
 
-## Output control 
-
-* `DUMPXYZ <int> `
-  * Output  frequency  
-  * Units: None  
-  * Example: `DUMPXYZ 500`  
-
-## Options in development 
-
-* `DETECTBBCROSSINGS <int>` 
-  * **does not work atm!** 
-  * Frequency for bond crossing detection. Off by default
-  * Units: None
-  * Example: `DETECTBBCROSSINGS 10`
-* `USEIMAGEDENSITY <double>`
-  * **does not work atm!** 
-  * Image density per unit distance
-  * Units: per Angstrom
-  * Example: `USEIMAGEDENSITY 10`
-
-## Candidates for removal 
-
-* `QCILINEAR`
-* `LINEARCUTOFF`
-* `LINEARBB`
-* `FREEZEFILE`
-* `NMINUNFROZEN`
-* `FREEZEFILE`
-* `QCIFREEZE`
-* `INTCONSTRAINTDEL` - trying to use this keyword terminates QCI (old K_CONST)
-* `QCICONSTRREP` - trying to use this keyword terminates QCI (old K_REP)
 
   
