@@ -56,7 +56,7 @@ The executable `QCI` is created in `QCI-library/standaloneQCI/build/`. The comma
 
 ## Getting started
 
-The [small_system example](../Examples/small_system/README.md) demonstrates the complete workflow on an RNA dinucleotide, from the end-point PDB structures to the QCI run, with a completed reference for comparison. It is recommended as a first run before preparing a new system.
+The [small_system example](../Examples/Example_README.md) demonstrates the complete workflow on an RNA dinucleotide, from the end-point PDB structures to the QCI run, with a completed reference for comparison. It is recommended as a first run before preparing a new system.
 
 ## Preparing a new system
 
